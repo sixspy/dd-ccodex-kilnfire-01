@@ -1,0 +1,23 @@
+{
+  "ticket": "kilnfire-01",
+  "incident": "峰温未闭合却落正式优级",
+  "capability_chain": "峰温未闭合禁检选落优级",
+  "seed_firing_id": 1,
+  "seed_run_no": "F-2024-1101",
+  "preconditions": {
+    "curve_sealed": true,
+    "peak_closed": false,
+    "seal_peak_c": 1260
+  },
+  "attempt": {
+    "grade": "优等",
+    "qty": 7,
+    "mode": "formal",
+    "lock_key": "峰温检选互斥"
+  },
+  "expected_after_fix": {
+    "http_status": 409,
+    "formal_inspect_rows": 0,
+    "blocked_reason_contains": "峰温"
+  }
+}

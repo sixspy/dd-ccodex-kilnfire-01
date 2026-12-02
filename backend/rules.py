@@ -8,6 +8,21 @@ class RuleError(ValueError):
     pass
 
 
+PEAK_UNCLOSED_MSG = "峰温未闭合，禁止落优级章"
+
+
+def assert_peak_closed(seal: dict[str, Any] | None) -> None:
+    """峰温轴闭合戳必须在场：未闭合不得落正式检选，尤其优级章。"""
+    if not seal or not seal.get("peak_closed"):
+        raise RuleError(PEAK_UNCLOSED_MSG)
+
+
+def seal_peak_state(seal: dict[str, Any] | None) -> str:
+    if not seal:
+        return "unsealed"
+    return "closed" if seal.get("peak_closed") else "unclosed"
+
+
 def assert_peak_within_kiln(kiln_max: float, target_peak: float, margin: float = 20.0) -> None:
     if target_peak > kiln_max - margin:
         raise RuleError(f"目标峰温 {target_peak} 接近或超过窑炉上限 {kiln_max}")

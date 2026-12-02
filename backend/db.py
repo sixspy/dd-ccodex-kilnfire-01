@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -19,13 +20,43 @@ def db_path() -> Path:
     return Path(env) if env else DEFAULT_DB
 
 
-def connect() -> sqlite3.Connection:
+def connect(timeout: float = 30.0) -> sqlite3.Connection:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn = sqlite3.connect(str(path), timeout=timeout, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """显式写事务：BEGIN IMMEDIATE 先取写锁，失败整笔回滚。
+
+    峰温闭合校验与正式检选落表都在同一事务内完成：
+    任一步抛错（含 HTTPException）则正式检选区零新增行，不留半笔。
+    """
+    if conn.in_transaction:
+        # 已处于隐式事务时用 SAVEPOINT 保证块内原子性，由外层统一提交。
+        conn.execute("SAVEPOINT kf_nested")
+        try:
+            yield conn
+        except BaseException:
+            conn.execute("ROLLBACK TO SAVEPOINT kf_nested")
+            conn.execute("RELEASE SAVEPOINT kf_nested")
+            raise
+        else:
+            conn.execute("RELEASE SAVEPOINT kf_nested")
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
 
 
 def init_schema(conn: sqlite3.Connection | None = None) -> None:
@@ -89,7 +120,10 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
           point_count INTEGER NOT NULL,
           peak_c REAL NOT NULL,
           sealed_by TEXT NOT NULL,
-          sealed_at TEXT NOT NULL
+          sealed_at TEXT NOT NULL,
+          peak_closed INTEGER NOT NULL DEFAULT 0,
+          peak_closed_at TEXT,
+          peak_closed_by TEXT
         );
         CREATE TABLE IF NOT EXISTS inspect_lots (
           id INTEGER PRIMARY KEY,
@@ -99,7 +133,8 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
           aligned_seal INTEGER NOT NULL DEFAULT 0,
           created_at TEXT NOT NULL,
           operator TEXT NOT NULL,
-          note TEXT DEFAULT ''
+          note TEXT DEFAULT '',
+          peak_closed_at TEXT
         );
         CREATE TABLE IF NOT EXISTS warehouse_slots (
           id INTEGER PRIMARY KEY,
@@ -163,9 +198,27 @@ def init_schema(conn: sqlite3.Connection | None = None) -> None:
         );
         """
     )
+    _migrate_columns(c)
     c.commit()
     if own:
         c.close()
+
+
+def _migrate_columns(c: sqlite3.Connection) -> None:
+    """现网库卷增量补齐峰温闭合列（CREATE TABLE IF NOT EXISTS 不改旧表）。"""
+    wanted = {
+        "curve_seals": [
+            ("peak_closed", "INTEGER NOT NULL DEFAULT 0"),
+            ("peak_closed_at", "TEXT"),
+            ("peak_closed_by", "TEXT"),
+        ],
+        "inspect_lots": [("peak_closed_at", "TEXT")],
+    }
+    for table, cols in wanted.items():
+        existing = {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+        for name, decl in cols:
+            if name not in existing:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
 
 def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:

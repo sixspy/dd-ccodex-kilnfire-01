@@ -33,7 +33,7 @@ export function createFiringBoard() {
     template: `
     <div class="panel">
       <h3>窑次看板</h3>
-      <p class="muted">起烧前须接通测温仪空桩与湿度空桩；结束前须完成曲线封存。</p>
+      <p class="muted">起烧前须接通测温仪空桩与湿度空桩；结束前须完成曲线封存；闭合峰温轴后方可落正式优级。</p>
       <div class="row">
         <div><label>窑炉ID</label><input type="number" v-model.number="form.kiln_id" /></div>
         <div><label>窑车ID</label><input type="number" v-model.number="form.cart_id" /></div>
@@ -46,13 +46,16 @@ export function createFiringBoard() {
     </div>
     <div class="panel">
       <table>
-        <thead><tr><th>ID</th><th>窑次号</th><th>窑/车</th><th>状态</th><th>封存</th><th>峰温目标</th><th>操作</th></tr></thead>
+        <thead><tr><th>ID</th><th>窑次号</th><th>窑/车</th><th>状态</th><th>封存</th><th>峰温轴</th><th>峰温目标</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="it in items" :key="it.id">
             <td>{{ it.id }}</td><td>{{ it.run_no }}</td>
             <td>{{ it.kiln_code }} / {{ it.cart_code }}</td>
             <td>{{ it.state }}</td>
             <td :class="it.sealed ? 'tag-ok' : 'tag-bad'">{{ it.sealed ? '已封' : '未封' }}</td>
+            <td :class="it.peak_closed ? 'tag-ok' : 'tag-bad'">
+              {{ !it.sealed ? '—' : (it.peak_closed ? '已闭合' : '未闭合') }}
+            </td>
             <td>{{ it.target_peak_c }}</td>
             <td>
               <button class="ghost" @click="start(it.id)">起烧</button>
